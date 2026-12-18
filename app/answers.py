@@ -1,4 +1,4 @@
-"""POST /answers business logic will be implemented here."""
+"""POST /answers: finds payment-term evidence in the documents the reader is allowed to see."""
 
 import re
 from app.db import get_connection

@@ -1,4 +1,4 @@
-"""Database connection helpers will be added in the database setup step."""
+"""Opens PostgreSQL connections. Each request uses its own connection and transaction."""
 import psycopg
 from app.config import DATABASE_URL
 

@@ -1,30 +1,4 @@
-"""API-key authentication and identity mapping will be implemented here."""
-# import os
-# from fastapi import Header, HTTPException
-# from dotenv import load_dotenv
-
-# load_dotenv()
-
-# API_KEYS = {
-#     os.getenv("ALDER_FEED_KEY"): {"company": "alder", "role": "feed"},
-#     os.getenv("ALDER_OPS_KEY"): {"company": "alder", "role": "ops"},
-#     os.getenv("ALDER_FINANCE_KEY"): {"company": "alder", "role": "finance"},
-#     os.getenv("BIRCH_FEED_KEY"): {"company": "birch", "role": "feed"},
-#     os.getenv("BIRCH_OPS_KEY"): {"company": "birch", "role": "ops"},
-#     os.getenv("BIRCH_FINANCE_KEY"): {"company": "birch", "role": "finance"},
-# }
-
-# API_KEYS = {key: user for key, user in API_KEYS.items() if key}
-
-
-# def get_current_user(x_api_key: str = Header(...)):
-#     user = API_KEYS.get(x_api_key)
-
-#     if not user:
-#         raise HTTPException(status_code=401, detail="Invalid API key")
-
-#     return user
-
+"""API-key authentication: maps the X-API-Key header to a company and a role."""
 
 import hashlib
 

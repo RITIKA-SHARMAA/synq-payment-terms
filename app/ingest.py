@@ -1,4 +1,4 @@
-"""POST /events business logic will be implemented here."""
+"""POST /events: records each feed event and updates the current document state in one transaction."""
 
 from app.db import get_connection
 from psycopg.types.json import Jsonb

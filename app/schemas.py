@@ -1,4 +1,4 @@
-"""Strict request/response schemas will be implemented here."""
+"""Request validation for POST /events and POST /answers."""
 from typing import Literal
 from pydantic import (
     BaseModel, ConfigDict, StrictInt,
