@@ -1,5 +1,8 @@
-
 from concurrent.futures import ThreadPoolExecutor
+
+import psycopg
+
+from tests.conftest import TEST_DATABASE_URL
 
 
 def test_concurrent_revisions_preserve_latest(
@@ -32,9 +35,7 @@ def test_concurrent_revisions_preserve_latest(
 
     assert all(response.status_code == 200 for response in responses)
 
-    with __import__("psycopg").connect(
-        "postgresql://synq:synq_local_password@localhost:5432/synq_test"
-    ) as conn:
+    with psycopg.connect(TEST_DATABASE_URL) as conn:
         row = conn.execute(
             """
             SELECT revision, excerpt
@@ -59,9 +60,6 @@ def test_same_event_submitted_concurrently_is_applied_once(
     import threading
     from collections import Counter
 
-    import psycopg
-
-    from tests.conftest import TEST_DATABASE_URL
 
     key = create_key("alder", "feed")
     event = {

@@ -1,3 +1,6 @@
+import psycopg
+
+from tests.conftest import TEST_DATABASE_URL
 
 def submit(client, key, event):
     return client.post(
@@ -68,12 +71,7 @@ def test_reader_cannot_ingest(client, create_key):
     response = submit(client, key, make_event("event-7", 1))
 
     assert response.status_code == 403
-    
-    
-    
-    
-# -------------
-# missing event edge-case tests
+
 
 def test_same_event_id_with_changed_payload(client, create_key):
     key = create_key("alder", "feed")
@@ -140,9 +138,7 @@ def test_higher_revision_restores_withdrawn_document(client, create_key):
 
     assert response.json()["status"] == "applied"
 
-    with __import__("psycopg").connect(
-        "postgresql://synq:synq_local_password@localhost:5432/synq_test"
-    ) as conn:
+    with psycopg.connect(TEST_DATABASE_URL) as conn:
         row = conn.execute(
             """
             SELECT revision, withdrawn, excerpt

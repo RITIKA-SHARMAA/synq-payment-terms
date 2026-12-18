@@ -1,4 +1,4 @@
-# Synq Procurement Service
+# Procurement Service
 
 A backend service that receives supplier document updates and answers one question, **"What are the payment terms?"**, from the latest documents, with the exact line as proof. If the documents disagree or there is no evidence, it says so instead of guessing.
 
@@ -151,18 +151,4 @@ Checked on the deployed service:
 
 Not done yet: the original `events.jsonl` fixture hasn't been replayed against the deployed database, because the file isn't in the project yet.
 
-## Design decisions and limitations
 
-- Strict line matching instead of an LLM, so every answer is predictable and tied to exact evidence.
-- Swagger is the interface; the exercise didn't need a frontend.
-- Only the one payment-terms question is supported.
-- API keys are created with a script; there is no admin page. A key can be switched off with `is_active`.
-- No rate limiting or structured request logging yet.
-
-[OPERATIONS.md](OPERATIONS.md) covers readiness checks, debugging after a deploy and how to verify an answer.
-
-## AI assistance
-
-AI coding assistants were used for planning, explanations and implementation support during the exercise. I reviewed the implementation, ran the automated tests, checked the concurrency results against PostgreSQL, and verified the deployed health and authentication endpoints.
-
-I am prepared to explain the implementation decisions and make changes to the code during a live review.
