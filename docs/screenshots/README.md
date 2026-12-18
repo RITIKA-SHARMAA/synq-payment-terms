@@ -1,9 +1,6 @@
-Screenshots used in the main README. Save each one here with exactly this name.
-Hide or blur API keys and database passwords before saving.
+Screenshots shown in the main README.
 
-01-tests-passing.png             `pytest -v` showing all 24 tests passed
-02-concurrency-evidence.png      `pytest -s tests/test_concurrency.py` with the printed statuses
-03-neon-migration-rehearsal.png  migrate.py on a Neon branch: "applied", then "skipped"
-04-smoke-check-whoami.png        curl to the deployed /whoami returning company and role
-05-swagger-deployed.png          the deployed /docs page
-06-fixture-replay.png            replay.py against the deployed URL, including the summary
+01-swagger-deployed.png   Swagger UI of the deployed service on Render
+02-tests-passing.png      `pytest -v` with all 24 tests passing
+03-render-deploy.png      Render deploy status and request logs
+04-neon-tables.png        Migrated tables in the Neon database

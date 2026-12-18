@@ -1,280 +1,115 @@
 # Synq Procurement Service
 
-A backend service that receives supplier document updates and answers questions about payment terms using the latest available document evidence.
+A backend service that receives supplier document updates and answers one question, **"What are the payment terms?"**, from the latest documents, with the exact line as proof. If the documents disagree or there is no evidence, it says so instead of guessing.
 
-The service is built with Python, FastAPI and PostgreSQL. It handles duplicate events, out-of-order revisions, withdrawals and conflicting information.
+Built with Python, FastAPI and PostgreSQL. Deployed on Render with a Neon database.
 
-It also keeps company data separate and makes sure users only see documents allowed for their role.
+## Links
 
-## Live links
-
-| Resource | Link |
+| | |
 |---|---|
-| API documentation | [Swagger UI](https://synq-payment-terms-zedf.onrender.com/docs) |
-| Health check | [Live health endpoint](https://synq-payment-terms-zedf.onrender.com/health) |
-| OpenAPI specification | [API schema](https://synq-payment-terms-zedf.onrender.com/openapi.json) |
-| Source code | [GitHub repository](https://github.com/RITIKA-SHARMAA/synq-payment-terms) |
+| Video walkthrough | [Watch on Google Drive](https://drive.google.com/file/d/1cM5eN1xEgRt87HLZJc668vcGGgmUjNbs/view?usp=sharing) |
+| Live API (Swagger) | https://synq-payment-terms-zedf.onrender.com/docs |
+| Health check | https://synq-payment-terms-zedf.onrender.com/health |
+| OpenAPI schema | https://synq-payment-terms-zedf.onrender.com/openapi.json |
 
-The service is deployed on Render and uses Neon PostgreSQL. The free Render instance may sleep after inactivity, so the first request can take some time to respond.
+The service runs on Render's free plan, which sleeps when idle, so the first request can take a little while. Demo API keys are shared privately.
 
-## What does the service do?
+## What it does
 
-The project has two main parts.
+**`POST /events`**: the feed sends document updates, one event per request. Only feed keys can call it.
 
-### 1. Receiving supplier documents — POST /events
+| Situation | What happens | Response |
+|---|---|---|
+| Newer revision | Replaces the current document | `applied` |
+| Older revision arrives late | Recorded, but changes nothing | `stale` |
+| Same event sent again | Not applied twice | `retry` |
+| New event ID, same revision and content | Recognised as a duplicate | `duplicate_revision` |
+| Same event ID or revision with different content | Rejected | `409` |
+| Withdraw | Document is hidden. An older event can't bring it back; a newer one can | `applied` |
+| Invalid event, missing key, wrong role | Rejected, nothing saved | `422`, `401`, `403` |
 
-Supplier document updates arrive as events.
-
-Each event contains:
-- Event ID
-- Document ID
-- Revision number
-- Operation (`upsert` or `withdraw`)
-- Supplier name
-- Visibility
-- Document excerpt
-
-The service handles different situations:
-
-- **New revision:** A higher revision replaces the current document.
-- **Stale event:** An older revision is recorded but does not replace newer information.
-- **Retry:** Receiving the same event again does not apply it twice.
-- **Duplicate revision:** The same document revision with identical business information is recognized.
-- **Conflict:** Reusing an event ID with different information, or submitting different information for the same document revision, returns HTTP 409.
-- **Withdrawal:** A withdrawn document remains marked as withdrawn. An older delayed event cannot restore it.
-
-The company is identified through the API key, not through the request body.
-
-### 2. Answering payment-term questions — POST /answers
-
-A reader can ask:
-
-`What are the payment terms?`
-
-The service checks the latest available documents for the requested supplier and searches for an exact line such as:
-
-`Payment terms: net 30 days.`
-
-It returns one of three results:
+**`POST /answers`**: a reader asks `{"supplier": "Kite Bearings", "question": "What are the payment terms?"}`. The service reads the latest version of each document that reader may see and looks for the exact line `Payment terms: net N days.`
 
 | Status | Meaning |
 |---|---|
-| `answered` | The visible documents agree on the payment terms. |
-| `conflicting_evidence` | The visible documents contain different payment terms. |
-| `insufficient_evidence` | No matching evidence is available. |
+| `answered` | All visible documents agree. Returns `net_days` and citations (document ID, revision, exact line). |
+| `conflicting_evidence` | Visible documents disagree. Returns all citations and doesn't pick one. |
+| `insufficient_evidence` | Nothing visible supports an answer. |
 
-When an answer is available, the response includes the document ID, revision number and exact supporting line.
+## Keeping companies and roles apart
 
-The service does not guess when documents disagree or when there is insufficient evidence.
+- Each API key belongs to one company (Alder or Birch) and one role (feed, operations or finance). The key is hashed and looked up in the `api_keys` table; the plain key is never stored.
+- The company comes only from the key, never from the request body. Every query filters by it, so Alder's `D1` and Birch's `D1` never mix.
+- Operations readers see only `operations` documents. Finance readers see both. Feed keys can't read answers.
+- Answers use only the latest revision of each document, so a reader can't fall back to an older version they were allowed to see.
+- An unknown supplier and a hidden one get the same response, so nothing leaks.
 
-## Authentication and data isolation
+## Keeping the data correct
 
-Every API key is associated with a company and a role in the `api_keys` table.
-
-The service hashes the incoming key and looks up its identity in PostgreSQL.
-
-There are two companies in the exercise:
-
-- Alder
-- Birch
-
-And three roles:
-
-| Role | Permissions |
-|---|---|
-| Feed | Can submit document events |
-| Operations | Can ask questions about operations-visible documents |
-| Finance | Can ask questions about operations and finance documents |
-
-Company isolation is applied in database queries using the company associated with the authenticated key.
-
-For example, an Alder reader cannot access Birch documents, even if both companies use the same supplier name or document ID.
-
-Operations users cannot access finance-only documents. The service also avoids returning an older revision when the latest revision is not visible to that reader.
-
-## Architecture
-
-The request flow is:
-
-1. A client sends an HTTP request with an API key.
-2. FastAPI receives the request.
-3. Authentication identifies the company and role.
-4. Pydantic validates the request body.
-5. The relevant business logic runs.
-6. PostgreSQL processes the database operations.
-7. The API returns the result.
-
-For event ingestion, the event record and document update happen in one database transaction.
-
-PostgreSQL advisory locks are acquired in a consistent order to protect event IDs and documents when multiple requests arrive simultaneously.
+- Each `/events` request is **one transaction**: the event record and the document update are saved together or not at all, so a failed request can be safely retried.
+- Two **transaction-level advisory locks** (event ID first, then document, always in that order) stop simultaneous requests from clashing. A unique constraint on (company, event ID) is the final safety net.
+- A withdrawn document keeps its row, marked `withdrawn = true`, so a late older event can't restore it.
 
 ## Project structure
 
 ```text
-synq-payment-terms/
-│
-├── app/
-│   ├── main.py
-│   ├── auth.py
-│   ├── schemas.py
-│   ├── ingest.py
-│   ├── answers.py
-│   ├── config.py
-│   └── db.py
-│
-├── migrations/
-│   └── 001_init.sql
-│
-├── scripts/
-│   ├── migrate.py
-│   ├── create_api_key.py
-│   ├── gen_keys.py
-│   └── replay.py
-│
-├── tests/
-│   ├── conftest.py
-│   ├── test_events.py
-│   ├── test_answers.py
-│   ├── test_auth.py
-│   ├── test_isolation.py
-│   └── test_concurrency.py
-│
-├── fixtures/
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-├── .env.example
-├── README.md
-├── ARCHITECTURE.md
-└── OPERATIONS.md
+app/
+  main.py             endpoints: /health, /whoami, /events, /answers
+  auth.py             API key -> company + role
+  schemas.py          request validation
+  ingest.py           /events logic, in one transaction
+  answers.py          /answers logic
+  db.py, config.py    database connection and settings
+migrations/
+  001_init.sql        tables: events, documents, api_keys
+scripts/
+  migrate.py          applies each migration once
+  create_api_key.py   creates a key and stores only its hash
+  replay.py           sends fixtures/events.jsonl to /events
+tests/                24 tests against a real PostgreSQL database
+Dockerfile, docker-compose.yml, requirements.txt (pinned versions)
 ```
 
-### Important files
+## Run locally
 
-- `main.py`: Defines the API endpoints.
-- `auth.py`: Checks API keys and identifies the caller.
-- `schemas.py`: Validates incoming requests.
-- `ingest.py`: Handles events, revisions, retries, conflicts and withdrawals.
-- `answers.py`: Finds payment-term evidence and prepares answers.
-- `db.py`: Provides PostgreSQL connections.
-- `001_init.sql`: Creates the database tables.
-- `migrate.py`: Applies database migrations.
-- `create_api_key.py`: Creates API credentials and stores their hashes.
-- `replay.py`: Sends events from a JSONL fixture to the API.
-- `tests/`: Contains automated tests for the main behaviors.
-
-## Technology used
-
-| Technology | Why it is used |
-|---|---|
-| Python | Main programming language |
-| FastAPI | API framework |
-| Pydantic | Request validation |
-| PostgreSQL | Persistent data storage |
-| Psycopg | Python-to-PostgreSQL connection |
-| Docker | Containerization |
-| Pytest | Automated testing |
-| HTTPX | API testing |
-| Neon | Hosted PostgreSQL database |
-| Render | Application deployment |
-
-## Running locally
-
-Requirements: Python 3.13 and Docker Desktop.
-
-Clone the repository:
+Needs Python 3.13 and Docker.
 
 ```bash
-git clone https://github.com/RITIKA-SHARMAA/synq-payment-terms.git
-cd synq-payment-terms
-```
-
-Create and activate a virtual environment:
-
-```bash
-python3.13 -m venv .venv
-source .venv/bin/activate
-```
-
-Install dependencies:
-
-```bash
+git clone https://github.com/RITIKA-SHARMAA/synq-payment-terms.git && cd synq-payment-terms
+python3.13 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-Create the environment file:
-
-```bash
 cp .env.example .env
-```
-
-Start PostgreSQL:
-
-```bash
 docker compose up -d db
-```
 
-Apply the database migration:
-
-```bash
-set -a
-source .env
-set +a
+# migrate the app database and the test database
+set -a; source .env; set +a
 python scripts/migrate.py
-```
+docker exec -it synq-postgres psql -U synq -d postgres -c "CREATE DATABASE synq_test;"
+MIGRATION_DATABASE_URL=postgresql://synq:synq_local_password@localhost:5432/synq_test python scripts/migrate.py
 
-Start the API:
-
-```bash
+# create an API key (printed once), then start the API at http://localhost:8000/docs
+PYTHONPATH=. python scripts/create_api_key.py --company alder --role feed
 uvicorn app.main:app --reload
 ```
 
-Open:
-
-`http://localhost:8000/docs`
-
-## Running tests
-
-The test suite uses a separate PostgreSQL database named `synq_test`.
-
-Create it if it does not exist:
+To replay Synq's fixture, put `events.jsonl` in `fixtures/` and `ALDER_FEED_KEY` / `BIRCH_FEED_KEY` in `.env`:
 
 ```bash
-docker exec -it synq-postgres psql -U synq -d postgres -c "CREATE DATABASE synq_test;"
+python scripts/replay.py                                                          # local
+python scripts/replay.py --base-url https://synq-payment-terms-zedf.onrender.com  # deployed
 ```
 
-Apply the migration to the test database:
+## Tests
 
 ```bash
-MIGRATION_DATABASE_URL=postgresql://synq:synq_local_password@localhost:5432/synq_test python scripts/migrate.py
+pytest -v                             # all 24 tests
+pytest -s tests/test_concurrency.py   # also prints the concurrency result
 ```
 
-Run the tests:
+They cover new, stale, retried, duplicate and conflicting events; withdrawal and restore; invalid input; missing or wrong API keys; Alder/Birch isolation; operations vs finance visibility; answered, conflicting and insufficient evidence; and requests arriving at the same time.
 
-```bash
-pytest -v
-```
-
-### Test coverage
-
-The 24 automated tests cover:
-
-- Event creation and updates.
-- Repeated event submissions.
-- Stale revisions.
-- Duplicate and conflicting revisions.
-- Document withdrawals and restoration.
-- Invalid requests.
-- Authentication failures.
-- Company-level data isolation.
-- Operations and Finance visibility.
-- Payment-term extraction.
-- Conflicting and insufficient evidence.
-- Concurrent requests.
-
-**Latest local test result: 24 passed.**
-
-The same-event concurrency test sends 20 requests simultaneously. The observed result was:
+The concurrency test sends the same event 20 times at once:
 
 ```text
 HTTP codes: {200: 20}
@@ -283,49 +118,48 @@ Event rows: 1
 Document:   (1, False, 'Payment terms: net 30 days.')
 ```
 
-This verifies that one request applies the event and the remaining requests are treated as retries.
+One request applied it, the other 19 were treated as retries, and only one row was saved.
 
-## Database and deployment
+![24 tests passing](docs/screenshots/02-tests-passing.png)
 
-The application is deployed on Render and uses Neon PostgreSQL.
+## Deployment
 
-Two Neon connection URLs are used:
+- **Render** builds the Docker image from this repository and runs it.
+- **Neon** hosts PostgreSQL. The app uses Neon's **pooled** connection (`DATABASE_URL`); migrations use the **direct** connection (`MIGRATION_DATABASE_URL`). Pooling is safe here because each request is a single transaction and the locks are transaction-scoped, so nothing depends on session state.
+- **Secrets** (database URLs, API keys) live in Render's environment variables and in a local `.env` that git ignores. They are never committed.
+- **Bad release?** Roll back to the previous deploy in Render. The database isn't touched, migrations only add tables, and the `events` table is only ever added to, so newly received records are not lost.
 
-- `DATABASE_URL`: Pooled connection for the running application.
-- `MIGRATION_DATABASE_URL`: Direct connection for running SQL migrations.
+Checked on the deployed service:
 
-The application uses transaction-scoped PostgreSQL advisory locks. It does not depend on session-level locks, which is important when using Neon connection pooling.
+- Render deploy succeeded.
+- `/health` returned 200 with `{"status":"ok"}`.
+- `/docs` shows all four endpoints.
+- `/whoami` returned 200 and identified an Alder feed key. The key is looked up in Neon, so this proves the app reads the database.
+- Neon has the migrated tables: `events`, `documents`, `api_keys` and `schema_migrations`.
 
-Database credentials and API keys are supplied through environment variables. They are not committed to GitHub.
+**Swagger UI on Render**
 
-The Docker image can be built locally using:
+![Swagger UI on Render](docs/screenshots/01-swagger-deployed.png)
 
-```bash
-docker build -t synq-app .
-```
+**Render deploy and request logs**
 
-Render builds and deploys the application from the connected GitHub repository.
+![Render deploy and logs](docs/screenshots/03-render-deploy.png)
 
-## Current deployment verification
+**Tables in Neon**
 
-The following checks have been performed against the deployed application:
+![Tables in Neon](docs/screenshots/04-neon-tables.png)
 
-- Render deployment completed successfully.
-- `/health` returned HTTP 200 with `{"status":"ok"}`.
-- `/docs` displayed all four API endpoints.
-- `/whoami` returned HTTP 200 and correctly identified an Alder feed credential.
-
-The original exercise fixture has not yet been replayed against the deployed database because the original `events.jsonl` file is not currently present in the project.
+Not done yet: the original `events.jsonl` fixture hasn't been replayed against the deployed database, because the file isn't in the project yet.
 
 ## Design decisions and limitations
 
-- Payment-term extraction uses a strict line pattern instead of an LLM. This keeps answers predictable and tied to exact evidence.
-- Database transactions and advisory locks protect event processing when requests overlap.
-- Swagger UI is used to explore and test the backend; a separate frontend was not required by the exercise.
-- Only the specified payment-terms question is supported.
-- API keys are created through an administrative script; there is no key-management interface.
-- Rate limiting is not implemented.
-- The original fixture replay and full deployed end-to-end verification remain outstanding.
+- Strict line matching instead of an LLM, so every answer is predictable and tied to exact evidence.
+- Swagger is the interface; the exercise didn't need a frontend.
+- Only the one payment-terms question is supported.
+- API keys are created with a script; there is no admin page. A key can be switched off with `is_active`.
+- No rate limiting or structured request logging yet.
+
+[OPERATIONS.md](OPERATIONS.md) covers readiness checks, debugging after a deploy and how to verify an answer.
 
 ## AI assistance
 
