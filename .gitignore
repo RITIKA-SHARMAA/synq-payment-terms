@@ -18,3 +18,5 @@ htmlcov/
 .DS_Store
 .vscode/
 .idea/
+ARCHITECTURE.md
+BUILD_NOTES.md
